@@ -1,3 +1,4 @@
-# The program uses only the Python standard library (tkinter, subprocess...).
-# This file is only for building the .exe.
+# Runtime: cryptography (encrypted settings export). The rest is the Python standard library.
+cryptography==46.0.5
+# Build only
 pyinstaller==6.11.1

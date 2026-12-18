@@ -78,8 +78,6 @@ def read_env(path):
                 logins.append(parse_login(value))
             else:
                 values[key] = value.strip()
-    if not logins:
-        raise ConfigError(f'No LOGIN=user/password@DATABASE line in .env ({path})')
 
     def get(key):
         if not values.get(key):

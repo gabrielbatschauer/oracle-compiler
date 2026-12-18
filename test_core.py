@@ -37,11 +37,7 @@ def test_read_env(tmp):
     assert cfg.allow_production is False and cfg.allow_root_folder is False
 
     env.write_text('\n'.join(l for l in text.splitlines() if not l.startswith('LOGIN')), encoding='utf-8')
-    try:
-        core.read_env(env)
-        assert False, 'LOGIN should be missing'
-    except ConfigError as e:
-        assert 'LOGIN' in str(e)
+    assert core.read_env(env).logins == []  # zero logins is fine
 
     for key in ['ROOT_FOLDER', 'PRODUCTION_DATABASES']:
         env.write_text(text.replace(f'{key}=', '#'), encoding='utf-8')

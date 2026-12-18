@@ -1,4 +1,4 @@
-"""oracle-compiler — window. The logic lives in core.py."""
+"""oracle-compiler — window. The logic lives in core.py, settings in settings.py."""
 import datetime
 import queue
 import sys
@@ -8,8 +8,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import core
+import settings
+from settings_tab import SettingsTab
 
-PROGRAM_FOLDER = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
 TITLE = 'Oracle Compiler'
 # inside the .exe (--onefile) icon.ico goes along (--add-data) and is unpacked to sys._MEIPASS
 ICON = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'icon.ico'
@@ -17,8 +18,9 @@ MAX_RETRIES = 10
 
 
 class App:
-    def __init__(self, root, cfg):
+    def __init__(self, root, cfg, needs_password=()):
         self.root, self.cfg = root, cfg
+        self.needs_password = set(needs_password)
         self.folder = tk.StringVar(value=cfg.root_folder)
         self.names = tk.StringVar()
         self.mode = tk.StringVar(value='selected')
@@ -37,23 +39,18 @@ class App:
         f = ttk.Frame(root, padding=(8, 8, 8, 4))
         f.pack(fill='x')
         ttk.Label(f, text='Logins:', width=8).pack(side='left', anchor='n')
-        boxes = ttk.Frame(f)
-        boxes.pack(side='left', fill='x', expand=True)
-        for i, login in enumerate(cfg.logins):
-            checked = tk.BooleanVar()
-            self.logins.append((login, checked))
-            production = login.database in cfg.production_databases
-            box = ttk.Checkbutton(boxes, text=login.label + (' (PRODUCTION)' if production else ''), variable=checked)
-            if production and not cfg.allow_production:
-                box.state(['disabled'])
-            box.grid(row=i // 4, column=i % 4, sticky='w', padx=4)
+        self.boxes = ttk.Frame(f)
+        self.boxes.pack(side='left', fill='x', expand=True)
+        self.build_logins()
 
-        tabs = ttk.Notebook(root)
+        self.tabs = tabs = ttk.Notebook(root)
         tabs.pack(fill='both', expand=True, padx=8, pady=4)
         compile_tab = ttk.Frame(tabs, padding=4)
         script_tab = ttk.Frame(tabs, padding=4)
         tabs.add(compile_tab, text='Compile')
         tabs.add(script_tab, text='Script')
+        self.settings_tab = SettingsTab(tabs, self)
+        tabs.add(self.settings_tab.frame, text='Settings')
 
         # ---- Compile tab
         self.folder_row(compile_tab, 'Folder:', self.folder, self.choose, self.load)
@@ -89,7 +86,7 @@ class App:
         f.pack(fill='x')
         script_button = ttk.Button(f, text='Run script', command=self.run_script)
         script_button.pack(side='left')
-        self.buttons = [compile_button, script_button]
+        self.buttons = [compile_button, script_button] + self.settings_tab.buttons
 
         # ---- shared: cancel, progress, output
         f = ttk.Frame(root, padding=(8, 4))
@@ -111,6 +108,34 @@ class App:
         self.load_script()
         self.update_mode()
         self.root.after(100, self.drain_queue)
+
+    def build_logins(self):
+        for w in self.boxes.winfo_children():
+            w.destroy()
+        self.logins = []
+        if not self.cfg.logins:
+            ttk.Label(self.boxes, text='none yet: add them in the Settings tab').grid(row=0, column=0, sticky='w')
+        for i, login in enumerate(self.cfg.logins):
+            checked = tk.BooleanVar()
+            self.logins.append((login, checked))
+            production = login.database in self.cfg.production_databases
+            needs = login.label in self.needs_password
+            text = login.label + (' (PRODUCTION)' if production else '') + (' (password needed)' if needs else '')
+            box = ttk.Checkbutton(self.boxes, text=text, variable=checked)
+            if needs or (production and not self.cfg.allow_production):
+                box.state(['disabled'])
+            box.grid(row=i // 4, column=i % 4, sticky='w', padx=4)
+
+    def apply_settings(self, cfg, needs_password=()):
+        """Called by the Settings tab after Save/Import."""
+        self.cfg, self.needs_password = cfg, set(needs_password)
+        self.build_logins()
+        if not self.folder.get():
+            self.folder.set(cfg.root_folder)
+            self.load()
+        if not self.script_folder.get():
+            self.script_folder.set(cfg.script_folder or cfg.root_folder)
+            self.load_script()
 
     def folder_row(self, parent, label, variable, choose, load):
         f = ttk.Frame(parent, padding=(0, 4))
@@ -156,7 +181,7 @@ class App:
         self.listbox.delete(0, 'end')
         self.loaded_folder = self.folder.get()
         try:
-            self.files = core.list_sources(self.loaded_folder)
+            self.files = core.list_sources(self.loaded_folder) if self.loaded_folder else []
         except OSError as e:
             self.files = []
             messagebox.showerror(TITLE, f'Could not read the folder:\n{e}')
@@ -174,7 +199,7 @@ class App:
         self.script_listbox.delete(0, 'end')
         self.loaded_script_folder = self.script_folder.get()
         try:
-            self.scripts = core.list_scripts(self.loaded_script_folder)
+            self.scripts = core.list_scripts(self.loaded_script_folder) if self.loaded_script_folder else []
         except OSError as e:
             self.scripts = []
             messagebox.showerror(TITLE, f'Could not read the script folder:\n{e}')
@@ -252,8 +277,8 @@ class App:
         summary = f'OK {counts["OK"]} · ERROR {counts["ERROR"]} · NOT RUN {counts["NOT RUN"]}'
         log += ['', summary]
         try:
-            logs = PROGRAM_FOLDER / 'logs'
-            logs.mkdir(exist_ok=True)
+            logs = settings.settings_dir() / 'logs'
+            logs.mkdir(parents=True, exist_ok=True)
             log_file = logs / f'{start:%Y-%m-%d_%H%M%S}.log'
             log_file.write_text('\n'.join(log) + '\n', encoding='utf-8')
             where = f'log: {log_file}'
@@ -328,15 +353,22 @@ def close_splash():
 def main():
     root = tk.Tk()
     root.iconbitmap(default=ICON)
-    try:
-        cfg = core.read_env(PROGRAM_FOLDER / '.env')
-    except core.ConfigError as e:
-        root.withdraw()
-        close_splash()
-        messagebox.showerror(TITLE, f'{e}\n\nCopy .env.example to .env in the program folder and fill it in.')
-        return
-    App(root, cfg)
+    path = settings.settings_dir() / 'settings.json'
+    cfg, needs, problem = core.Config('', '', False, False, [], set()), [], None
+    if path.is_file():
+        try:
+            cfg, needs = settings.load(path)
+        except ValueError as e:
+            problem = f'{e}\n\nOpening with empty settings; the file is kept until you Save.'
+    app = App(root, cfg, needs)
     close_splash()
+    if problem or not path.is_file():
+        app.tabs.select(app.settings_tab.frame)
+    if problem:
+        messagebox.showwarning(TITLE, problem)
+    elif needs:
+        messagebox.showwarning(TITLE, 'These logins need their password again (settings from another PC or '
+                               'Windows user): ' + ', '.join(needs) + '\n\nEdit them in the Settings tab.')
     root.mainloop()
 
 
