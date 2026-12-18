@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 import core
 
 PROGRAM_FOLDER = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
-TITLE = 'oracle-compiler'
+TITLE = 'Oracle Compiler'
 # inside the .exe (--onefile) icon.ico goes along (--add-data) and is unpacked to sys._MEIPASS
 ICON = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'icon.ico'
 MAX_RETRIES = 10
@@ -316,6 +316,15 @@ class App:
         self.output.configure(state='disabled')
 
 
+def close_splash():
+    """Close the .exe splash screen (PyInstaller --splash); running from the .py there is none."""
+    try:
+        import pyi_splash
+        pyi_splash.close()
+    except ImportError:
+        pass
+
+
 def main():
     root = tk.Tk()
     root.iconbitmap(default=ICON)
@@ -323,9 +332,11 @@ def main():
         cfg = core.read_env(PROGRAM_FOLDER / '.env')
     except core.ConfigError as e:
         root.withdraw()
+        close_splash()
         messagebox.showerror(TITLE, f'{e}\n\nCopy .env.example to .env in the program folder and fill it in.')
         return
     App(root, cfg)
+    close_splash()
     root.mainloop()
 
 

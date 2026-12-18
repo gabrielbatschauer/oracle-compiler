@@ -28,8 +28,9 @@ python oracle_compiler.py        # opens the program
 
 ## Build the `.exe`
 ```powershell
-pyinstaller --onefile --windowed --name oracle-compiler --icon icon.ico --add-data "icon.ico;." oracle_compiler.py
+pyinstaller --onefile --windowed --name oracle-compiler --icon icon.ico --add-data "icon.ico;." --splash splash.png oracle_compiler.py
 ```
+`--splash` shows `splash.png` in the middle of the screen while the `.exe` unpacks (the few seconds before the window opens); the program closes it when the window is ready.
 `--icon` sets the `.exe` icon; `--add-data` bundles `icon.ico` so the window can use it (without it the `.exe` does not start). The output is `dist\oracle-compiler.exe`. Ship it with `.env.example`; each user creates their own `.env` next to the `.exe`.
 
 ## `.env`
@@ -74,3 +75,4 @@ The `.env` lives **in the program folder** (next to the `.exe` or `oracle_compil
 | `.python-version` | Python version for pyenv (3.12.10) |
 | `requirements.txt` | development dependencies (PyInstaller only) |
 | `icon.ico` | icon of the `.exe` and the window |
+| `splash.png` | image shown while the `.exe` starts (256 px version of the icon; replace it together with the icon) |
